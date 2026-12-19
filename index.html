@@ -1486,6 +1486,25 @@ let supa=null, raceCode='', supaReady=false;
 let _realtimeSub=null, _uploadQueue=[], _uploading=false;
 // ── App state ─────────────────────────────────────────────────────────────
 let timingPoint='', raceName='', isHub=false, marshalOnline=false;
+// Marshal devices: is THIS station the designated 🏁 finish line? (aid stations only "check in" runners)
+let isFinishStation=false;
+try{ isFinishStation=localStorage.getItem('mtn_is_finish')==='1'; }catch(e){}
+function setIsFinishStation(v){
+  isFinishStation=!!v;
+  try{ localStorage.setItem('mtn_is_finish',v?'1':'0'); }catch(e){}
+  const sl=document.querySelector('#marshal-stats .sc .sl');
+  if(sl) sl.textContent=(isHub||isFinishStation)?'Finishers':'Checked In';
+}
+// Hub: set of base bibs recorded at the designated finish station (single source of truth
+// for Results stats AND Runners tab). No finish station designated => nobody counts as finished.
+function hubFinishedSet(){
+  const set=new Set();
+  const fs=(typeof _adminStations!=='undefined'&&_adminStations.find(s=>s.isFinish))?.name||null;
+  if(!fs) return set;
+  entries.forEach(e=>{ if(e.type==='finish'&&(e.device||timingPoint)===fs) set.add(baseBib(e.bib)); });
+  Object.values(window._remoteSplits||{}).forEach(e=>{ if(e.type==='finish'&&e.device===fs) set.add(baseBib(e.bib)); });
+  return set;
+}
 let lastSyncId='', deviceId='';
 let entries=[], runners=[], bib='', filt='all', rFilt='all', editTags=[];
 let hubStationFilter='all'; // 'all' or a station name (hub only)
@@ -1743,10 +1762,11 @@ function rec(){
   const r=runners.find(x=>baseBib(x.bib)===baseBib(b));
   const le=document.getElementById('le');
   le.className='le show';
-  le.innerHTML=`✅ <strong>BIB ${b}</strong>${r&&r.name?` — ${esc(r.name)}`:''} · Pos <strong>${pos}</strong> · ${time}`+(wasInBurst?' <span style="color:var(--tel);font-size:.75em;">⚡</span>':'')
+  const _verb=(isHub||isFinishStation)?'Pos':'Check-in';
+  le.innerHTML=`✅ <strong>BIB ${b}</strong>${r&&r.name?` — ${esc(r.name)}`:''} · ${_verb} <strong>${pos}</strong> · ${time}`+(wasInBurst?' <span style="color:var(--tel);font-size:.75em;">⚡</span>':'')
     +(finalEntry.isTeam?` <span style="color:var(--blu)">[TEAM]</span>`:'')+
     (finalEntry.hasFlag?` <span style="color:var(--yel)">⚠ REVIEW</span>`:'');
-  toast(finalEntry.hasFlag?`⚠ BIB ${b} flagged`:finalEntry.isTeam?`👥 Team BIB ${b} — pos ${pos}`:`✅ BIB ${b} — pos ${pos}`,finalEntry.hasFlag?'y':finalEntry.isTeam?'b':'g');
+  toast(finalEntry.hasFlag?`⚠ BIB ${b} flagged`:finalEntry.isTeam?`👥 Team BIB ${b} — ${isFinishStation?'pos '+pos:'checked in'}`:`✅ BIB ${b} — ${isFinishStation?'pos '+pos:'checked in #'+pos}`,finalEntry.hasFlag?'y':finalEntry.isTeam?'b':'g');
   updBadge(); bib=''; ui();
   // Marshal: check if all runners accounted for after each entry
   if(!isHub) checkMarshalAllIn();
@@ -2123,6 +2143,8 @@ function renderResults(){
   const logs=ownEntries.filter(e=>e.type==='log').length;
   const inField=runners.filter(r=>r.status!=='DNF'&&r.status!=='DNS').length;
   document.getElementById('s-tot').textContent=finisherCount;
+  const _stl=document.querySelector('#marshal-stats .sc .sl');
+  if(_stl) _stl.textContent=isFinishStation?'Finishers':'Checked In';
   document.getElementById('s-field').textContent=runners.length?inField:'—';
   document.getElementById('s-team').textContent=teams;
   document.getElementById('s-flag').textContent=flags;
@@ -3137,6 +3159,7 @@ async function completeMarshalSetup(){
       }
       // Use the station's full name as the timing point
       point=match.name;
+      setIsFinishStation(!!match.isFinish);
     }
   }
 
@@ -4146,7 +4169,7 @@ async function shareResults(){
       if(navigator.canShare&&navigator.canShare({files:[new File([blob],filename,{type:'text/csv'})]})){
         await navigator.share({
           title:'MTN Race Results',
-          text:`Mountain Time Node — ${document.getElementById('s-tot').textContent} finishers`,
+          text:`Mountain Time Node — ${document.getElementById('s-tot').textContent} ${isFinishStation?'finishers':'checked in'}`,
           files:[new File([blob],filename,{type:'text/csv'})]
         });
       } else {
@@ -4861,7 +4884,11 @@ function renderRunners(){
   const total=runners.length;
   const dnfCount=runners.filter(r=>r.status==='DNF').length;
   const dnsCount=runners.filter(r=>r.status==='DNS').length;
-  const inField=total-dnfCount-dnsCount;
+  // Hub: "in field" excludes anyone already finished at the finish station (matches Results → Still Out)
+  const _finSet=isHub?hubFinishedSet():null;
+  const inField=isHub
+    ? runners.filter(r=>r.status!=='DNS'&&r.status!=='DNF'&&!_finSet.has(baseBib(r.bib))).length
+    : total-dnfCount-dnsCount;
   document.getElementById('rtitle').textContent=`Runners (${total})`;
   document.getElementById('rs-total').textContent=total;
   document.getElementById('rs-field').textContent=inField;
@@ -4882,10 +4909,10 @@ function renderRunners(){
   const finishStationName=isHub?(_adminStations.find(s=>s.isFinish)?.name||null):null;
   const finishedBibs=new Set(); // bibs confirmed at the finish line
   const finishEntriesByBib={}; // finish-line entries per bib (for card display)
-  if(isHub){
+  if(isHub&&finishStationName){
     // Local entries from hub itself (rare, but possible)
     entries.filter(e=>e.type==='finish').forEach(e=>{
-      if(!finishStationName||(e.device||timingPoint)===finishStationName){
+      if((e.device||timingPoint)===finishStationName){
         const b=baseBib(e.bib);
         finishedBibs.add(b);
         if(!finishEntriesByBib[b]) finishEntriesByBib[b]=[];
@@ -4894,7 +4921,7 @@ function renderRunners(){
     });
     // Remote splits from finish station only
     Object.values(window._remoteSplits||{}).filter(e=>e.type==='finish').forEach(e=>{
-      if(!finishStationName||e.device===finishStationName){
+      if(finishStationName&&e.device===finishStationName){
         const b=baseBib(e.bib);
         finishedBibs.add(b);
         if(!finishEntriesByBib[b]) finishEntriesByBib[b]=[];
@@ -5621,6 +5648,17 @@ async function supaPullRaceData(){
   localStorage.setItem('mtn_last_pull', Date.now().toString());
   // Hub: re-publish station manifest on every pull so marshals can always find stations
   if(isHub&&_adminStations.length) publishStationListToSupa();
+  // Online marshal: learn whether this station is currently the designated finish line
+  if(!isHub&&marshalOnline){
+    try{
+      const {data:mf}=await supa.from('timing_points').select('meta')
+        .eq('race_code',raceCode).eq('device_id','hub-stations-manifest').maybeSingle();
+      if(mf?.meta){
+        const me=JSON.parse(mf.meta).find(s=>s.name===timingPoint||(s.slug||'').toUpperCase()===(timingPoint||'').toUpperCase().replace(/[^A-Z0-9]/g,''));
+        if(me){ setIsFinishStation(!!me.isFinish); renderResults(); }
+      }
+    }catch(e){ console.warn('finish-station lookup failed',e); }
+  }
   // Pull runners (participant list from hub)
   const {data:rData}=await supa.from('runners').select('*').eq('race_code',raceCode);
   if(rData?.length){
