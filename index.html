@@ -5422,12 +5422,16 @@ function onPooledStationEntry(row){
 }
 
 function onRemoteRunner(row){
+  if(!row||row.bib==null) return;
   const i=runners.findIndex(r=>r.bib===row.bib);
+  const lr0=i>=0?runners[i]:null;
+  // A partial/blank incoming field must never wipe good local data
+  const pick=(incoming,local)=>(incoming===undefined||incoming===null||incoming==='')?(local??''):incoming;
   const remote={
-    bib:row.bib, name:row.name, teamName:row.team_name,
-    distance:row.distance, wave:row.wave, age:row.age,
-    gender:row.gender, conditions:row.conditions, notes:row.notes,
-    teamPartnerBib:row.team_partner_bib, status:row.status||'',
+    bib:row.bib, name:pick(row.name,lr0?.name), teamName:pick(row.team_name,lr0?.teamName),
+    distance:pick(row.distance,lr0?.distance), wave:pick(row.wave,lr0?.wave), age:pick(row.age,lr0?.age),
+    gender:pick(row.gender,lr0?.gender), conditions:pick(row.conditions,lr0?.conditions), notes:pick(row.notes,lr0?.notes),
+    teamPartnerBib:pick(row.team_partner_bib,lr0?.teamPartnerBib), status:row.status||'',
     checkedIn:row.checked_in, checkInTime:row.check_in_time,
     changeLog:row.change_log||[],
     runnerTags:row.runner_tags||[],  // ← was missing
@@ -5496,15 +5500,18 @@ async function supaFlushQueue(){
     try{
       if(item.type==='entry'){
         const e=item.data;
-        await supa.from('entries').upsert({
+        const {error:entErr}=await supa.from('entries').upsert({
           uid:e.uid, race_code:raceCode, device_id:deviceId, point_name:timingPoint,
           type:e.type, bib:e.bib, time:e.time, pos:e.pos,
           is_team:e.isTeam, has_flag:e.hasFlag, flag_reason:e.flagReason,
           tags:e.tags||[], log_text:e.logText||'', timestamp:e.timestamp,
         },{onConflict:'uid',ignoreDuplicates:true});
+        if(entErr){ console.error('entries upsert failed:',entErr); window._lastSyncErr=entErr.message||String(entErr); throw entErr; }
       } else if(item.type==='runner'){
+        // Only the hub owns the start list — a marshal must never overwrite runner rows
+        if(!isHub) continue;
         const r=item.data;
-        await supa.from('runners').upsert({
+        const {error:runErr}=await supa.from('runners').upsert({
           bib:r.bib, race_code:raceCode, name:r.name||'',
           team_name:r.teamName||'', distance:r.distance||'',
           wave:r.wave||'', age:r.age||'', gender:r.gender||'',
@@ -5515,6 +5522,7 @@ async function supaFlushQueue(){
           change_log:r.changeLog||[], runner_tags:r.runnerTags||[], updated_by:deviceId,
           updated_at:new Date().toISOString(),
         },{onConflict:'bib,race_code',ignoreDuplicates:false});
+        if(runErr){ console.error('runners upsert failed:',runErr); window._lastSyncErr=runErr.message||String(runErr); throw runErr; }
         // Note: for check-in conflicts between multiple hub devices,
         // Supabase last-write-wins but the onRemoteRunner merge logic
         // prevents local check-ins from being overwritten by remote data
@@ -5525,6 +5533,11 @@ async function supaFlushQueue(){
   localStorage.setItem('rt_upload_queue',JSON.stringify(failed));
   _uploading=false;
   updateSupaStatus(failed.length?'partial':'live');
+  if(failed.length){
+    toast(`⚠ ${failed.length} item(s) not uploaded: ${window._lastSyncErr||'unknown error'}`,'r');
+    // Retry automatically in 15s — nothing is lost, items stay queued
+    setTimeout(()=>{ if(supa&&raceCode) supaFlushQueue(); },15000);
+  }
 }
 
 // ── Status indicator ──────────────────────────────────────────────────────
@@ -6136,7 +6149,7 @@ function sortByBib(){
 // so S255, 255, T255A all resolve to "255" for matching
 const baseBib=b=>String(b).replace(/^[A-Za-z]+/,'').replace(/[AB]$/i,'');
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 function showOvl(id){document.getElementById(id).classList.add('show');}
 function closeOvl(id){document.getElementById(id).classList.remove('show');}
 
