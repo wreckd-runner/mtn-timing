@@ -11,70 +11,30 @@
 <link rel="apple-touch-icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj4KICA8cmVjdCB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgcng9IjE4IiBmaWxsPSIjMWExYTFhIi8+CiAgPHBvbHlnb24gcG9pbnRzPSI1MCwxNCA4LDgyIDkyLDgyIiBmaWxsPSIjMWExYTFhIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgogIDxwb2x5Z29uIHBvaW50cz0iNTAsMTQgMzQsNDYgNjYsNDYiIGZpbGw9IiNmZmZmZmYiLz4KPC9zdmc+">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj4KICA8cmVjdCB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgcng9IjE4IiBmaWxsPSIjMWExYTFhIi8+CiAgPHBvbHlnb24gcG9pbnRzPSI1MCwxNCA4LDgyIDkyLDgyIiBmaWxsPSIjMWExYTFhIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgogIDxwb2x5Z29uIHBvaW50cz0iNTAsMTQgMzQsNDYgNjYsNDYiIGZpbGw9IiNmZmZmZmYiLz4KPC9zdmc+">
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 <script>
 // ── PWA Service Worker ─────────────────────────────────────────────────────
 // Single cache name — used by SW and the manual pre-cache below
-const MTN_CACHE = 'mtn-v10';
+const MTN_CACHE = 'mtn-v11';
 const MTN_CDN = [
   'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js',
-  'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js',
+  'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js',
   'https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js',
 ];
 
 if('serviceWorker' in navigator){
-  const swCode = `
-const CACHE = 'mtn-v10';
-const CDN = [
-  'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js',
-  'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js',
-  'https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js',
-];
-self.addEventListener('install', e => {
-  e.waitUntil(
-    caches.open(CACHE)
-      .then(cache => Promise.allSettled(CDN.map(u => cache.add(u))))
-      .then(() => self.skipWaiting())
-  );
-});
-self.addEventListener('activate', e => {
-  e.waitUntil(
-    caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
-});
-self.addEventListener('fetch', e => {
-  const url = new URL(e.request.url);
-  // Never intercept Supabase or Google Fonts CSS (they set CORS headers we can't clone)
-  if(url.hostname.includes('supabase.co') || url.hostname.includes('fonts.g')) return;
-  if(e.request.method !== 'GET') return;
-  e.respondWith(
-    caches.open(CACHE).then(cache =>
-      cache.match(e.request).then(cached => {
-        const fresh = fetch(e.request).then(res => {
-          if(res && res.status === 200) cache.put(e.request, res.clone());
-          return res;
-        }).catch(() => null);
-        return cached || fresh; // serve cache instantly, refresh in background
+  // A real sw.js file is required — browsers refuse service workers built from blob: URLs.
+  // sw.js must sit next to this page on the same site (e.g. your Netlify folder).
+  window.addEventListener('load',()=>{
+    navigator.serviceWorker.register('./sw.js')
+      .then(reg=>{
+        console.log('MTN SW registered', reg.scope);
+        window._mtnSW=reg;
+        reg.addEventListener('updatefound',()=>{ console.log('MTN: new version downloading'); });
       })
-    )
-  );
-});
-`;
-  const blob = new Blob([swCode], {type:'application/javascript'});
-  const swUrl = URL.createObjectURL(blob);
-  // scope: './' makes the blob SW control the page's own directory
-  navigator.serviceWorker.register(swUrl, {scope: './'})
-    .then(reg => {
-      if(reg.waiting) reg.waiting.postMessage({type:'SKIP_WAITING'});
-      console.log('MTN SW registered (blob, scope ./)', reg.scope);
-    })
-    .catch(() => {
-      // Fallback: try /sw.js for GitHub/Netlify deploys
-      navigator.serviceWorker.register('/sw.js').catch(e => console.warn('SW unavailable:', e));
-    });
+      .catch(e=>{ window._mtnSWError=String(e&&e.message||e); console.warn('SW unavailable — offline start will NOT work:',e); setTimeout(()=>{ try{ toast('⚠ Offline start is not set up (sw.js missing on this site). The app needs signal to open.','y'); }catch(_){} },4000); });
+  });
 }
 
 // ── Manual pre-cache (belt + braces — works even if SW scope is wrong) ──────
@@ -794,7 +754,7 @@ tbody tr.rdata:active{background:#f0f0ea;}
         <div style="display:flex;align-items:center;justify-content:space-between;">
           <span style="font-family:'DM Sans',sans-serif;font-weight:700;font-size:.85rem;letter-spacing:2px;text-transform:uppercase;color:#1a1a1a;" id="rtitle">Runners (0)</span>
           <div id="runners-hub-btns" style="display:flex;gap:6px;">
-            <button class="btn red" id="runners-reset-btn" onclick="showOvl('ovl-reset')" style="padding:6px 10px;font-size:.62rem;">🔄 Reset</button>
+            <button class="btn red" id="runners-reset-btn" onclick="openResetModal()" style="padding:6px 10px;font-size:.62rem;">🔄 Reset</button>
             <button class="btn grn" id="runners-add-btn" onclick="openRunnerMod()" style="padding:6px 12px;">＋ Add</button>
           </div>
         </div>
@@ -1459,9 +1419,12 @@ tbody tr.rdata:active{background:#f0f0ea;}
     <p style="color:var(--yel);font-size:.78rem;margin-bottom:4px;">⚠ All race results &amp; logs</p>
     <p style="color:var(--red);font-size:.78rem;margin-bottom:14px;">⚠ All runner / participant data</p>
     <p style="font-size:.72rem;color:var(--mut);">Export your data first if you need to keep it. This cannot be undone.</p>
+    <p id="reset-scope" style="font-size:.74rem;color:var(--red);font-weight:700;margin-top:8px;"></p>
+    <p style="font-size:.72rem;margin-top:8px;">Type <strong id="reset-code-hint">RESET</strong> to confirm:</p>
+    <input class="fld" type="text" id="reset-confirm-input" autocomplete="off" autocapitalize="characters" style="margin-top:4px;text-align:center;" oninput="this.value=this.value.toUpperCase()">
     <div class="sbt" style="margin-top:14px;">
       <button class="btn" onclick="closeOvl('ovl-reset')" style="flex:1;">Cancel</button>
-      <button class="btn red" onclick="resetAll()" style="flex:1;background:var(--red);color:#fff;">Yes, Reset</button>
+      <button class="btn red" onclick="confirmReset()" style="flex:1;background:var(--red);color:#fff;">Yes, Reset</button>
     </div>
   </div>
 </div>
@@ -1532,11 +1495,30 @@ function load(){
     if(entries.length!==before){ localStorage.setItem(SK_E,JSON.stringify(entries)); }
   }
   autoLinkTeams();
+  markRunnersPushed();   // baseline: don't re-send the whole roster on the first edit after a reload
   // On reload: only reconnect if this is a hub or an online marshal (not standalone)
   if(raceCode&&navigator.onLine&&(isHub||marshalOnline)) setTimeout(()=>{initSupabase();setTimeout(supaPullRaceData,1500);},500);
 }
+// Storage writes can fail (quota, private browsing). Never fail silently — warn loudly once.
+let _lsWarned=false;
+function lsSet(k,v){
+  try{ localStorage.setItem(k,v); return true; }
+  catch(e){
+    console.error('localStorage write failed',k,e);
+    if(!_lsWarned){ _lsWarned=true; toast('⛔ Cannot save on this device (storage full or private mode). Export your data NOW.','r'); }
+    return false;
+  }
+}
+// Hub: only runners whose data actually changed are sent to the cloud. Two hubs therefore
+// never overwrite each other's untouched runners with a stale copy of the whole roster.
+const _pushedSig={};
+function runnerSig(r){
+  return JSON.stringify([r.name,r.teamName,r.distance,r.wave,r.age,r.gender,r.conditions,r.notes,
+    r.teamPartnerBib,r.status,!!r.checkedIn,r.checkInTime||'',r.changeLog||[],r.runnerTags||[]]);
+}
+function markRunnersPushed(){ runners.forEach(r=>{ _pushedSig[r.bib]=runnerSig(r); }); }
 const saveE=(skipQueue=false)=>{
-  localStorage.setItem(SK_E,JSON.stringify(entries));
+  lsSet(SK_E,JSON.stringify(entries));
   // Hub or online-mode marshal writes entries to Supabase
   if(!skipQueue&&raceCode&&(isHub||marshalOnline)){
     entries.filter(e=>!e._synced&&(e.device||timingPoint)===timingPoint).forEach(e=>{
@@ -1545,10 +1527,13 @@ const saveE=(skipQueue=false)=>{
   }
 };
 const saveR=(skipQueue=false)=>{
-  localStorage.setItem(SK_R,JSON.stringify(runners));
+  lsSet(SK_R,JSON.stringify(runners));
   // Only hub writes runners to Supabase — marshals never write runner data
   if(!skipQueue&&raceCode&&isHub){
-    runners.forEach(r=>supaQueueRunner(r));
+    runners.forEach(r=>{
+      const sig=runnerSig(r);
+      if(_pushedSig[r.bib]!==sig){ _pushedSig[r.bib]=sig; supaQueueRunner(r); }
+    });
   }
 };
 
@@ -1814,10 +1799,8 @@ function undo(){
     }
   }
   saveE(); renderResults(); updBadge();
-  // Delete from Supabase
-  if(raceCode&&supa){
-    supa.from('entries').delete().eq('uid',last.uid).eq('race_code',raceCode).then(()=>{});
-  }
+  // Delete from Supabase (queued, so it also works offline and cancels any pending upload)
+  supaQueueDelete(last.uid);
   // Remove from partner devices' _remoteSplits (they'll clean up via realtime DELETE)
   supaDeleteNotify(last.uid);
   toast(`↩ Removed ${last.type==='log'?'log entry':'BIB '+last.bib}`,'y');
@@ -1942,10 +1925,11 @@ function delEntry(){
   entries.forEach(x=>{if(x.type==='finish'){x.pos=pos++;}});
   recheckTeamFlags();
   saveE(); closeOvl('ovl-edit'); renderResults(); updBadge();
-  // Delete from Supabase and notify remote devices
-  if(raceCode&&supa){
-    supa.from('entries').delete().eq('uid',u).eq('race_code',raceCode).then(()=>{});
-  }
+  // Delete from Supabase (queued) and notify remote devices
+  supaQueueDelete(u);
+  // Renumbered positions need to reach the cloud too
+  entries.forEach(x=>{ if(x.type==='finish'){ x._synced=false; x._edited=true; } });
+  saveE();
   supaDeleteNotify(u);
   toast('🗑 Entry deleted','r');
 }
@@ -1985,6 +1969,7 @@ function saveEdit(){
     }
   }
   entries[i].tags=[...editTags];
+  entries[i]._synced=false; entries[i]._edited=true;   // push the correction to the hub
   // Sync tags to runner card — entry tags and runner tags are the same thing
   if(entries[i].type==='finish'){
     const ri=runners.findIndex(x=>baseBib(x.bib)===baseBib(entries[i].bib));
@@ -2011,7 +1996,7 @@ function saveEdit(){
   // Re-sort: rebuild entries with finish entries in time order, logs interleaved by timestamp
   const finSorted=entries.filter(e=>e.type==='finish').sort((a,b)=>a.time.localeCompare(b.time));
   const logs=entries.filter(e=>e.type==='log');
-  let pos=1; finSorted.forEach(e=>e.pos=pos++);
+  let pos=1; finSorted.forEach(e=>{ const np=pos++; if(e.pos!==np){ e.pos=np; e._synced=false; e._edited=true; } });
   // Interleave logs back in by original timestamp so they sit in the right place
   const all=[...finSorted,...logs].sort((a,b)=>{
     // For finish, use time string; for log, use timestamp
@@ -2938,17 +2923,15 @@ async function mscFetchStations(){
       // No manifest yet — fall back to scanning timing_points rows for this race
       console.log('mscFetch: no manifest, scanning timing_points for',prefix);
       const {data:rows, error:rowErr}=await sb.from('timing_points')
-        .select('device_id,meta').eq('race_code',prefix).neq('device_id','hub-stations-manifest');
+        .select('point_name,is_hub').eq('race_code',prefix).neq('device_id','hub-stations-manifest');
       console.log('mscFetch fallback rows:',rows,'err:',rowErr);
       if(rows&&rows.length){
-        // Each row's device_id is the station slug (set by the hub on registration)
+        // point_name is the station name (device_id is just a random device id)
+        const seen=new Set();
         _mscStations=rows
-          .filter(r=>r.device_id&&r.device_id!=='hub')
-          .map(r=>{
-            let name=r.device_id;
-            try{ const m=JSON.parse(r.meta||'{}'); if(m.name) name=m.name; }catch(e){}
-            return {name, slug:r.device_id};
-          });
+          .filter(r=>!r.is_hub&&r.point_name&&r.point_name!=='__retired__'&&r.point_name!=='Hub')
+          .map(r=>({name:r.point_name, slug:r.point_name.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,8)}))
+          .filter(s=>s.slug&&!seen.has(s.slug)&&seen.add(s.slug));
         mscRenderDropdown(_mscStations.length?'stations':'notfound');
       } else {
         mscRenderDropdown('notfound');
@@ -3121,15 +3104,13 @@ async function completeMarshalSetup(){
         } else {
           // No manifest — scan timing_points rows as fallback
           const {data:rows}=await sbv.from('timing_points')
-            .select('device_id,meta').eq('race_code',newCode).neq('device_id','hub-stations-manifest');
+            .select('point_name,is_hub').eq('race_code',newCode).neq('device_id','hub-stations-manifest');
           if(rows&&rows.length){
+            const seen=new Set();
             stationsToCheck=rows
-              .filter(r=>r.device_id&&r.device_id!=='hub')
-              .map(r=>{
-                let name=r.device_id;
-                try{ const m=JSON.parse(r.meta||'{}'); if(m.name) name=m.name; }catch(e){}
-                return {name, slug:r.device_id};
-              });
+              .filter(r=>!r.is_hub&&r.point_name&&r.point_name!=='__retired__'&&r.point_name!=='Hub')
+              .map(r=>({name:r.point_name, slug:r.point_name.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,8)}))
+              .filter(s=>s.slug&&!seen.has(s.slug)&&seen.add(s.slug));
             _mscStations=stationsToCheck;
             _mscLastPrefix=newCode;
           } else {
@@ -3882,6 +3863,15 @@ function showRejoinDialog(code, raceName, stations){
 // ── Shared setup completion ───────────────────────────────────────────────
 function _finishSetup({race,point,newCode,hub,onlineMarshal}){
   const codeChanged=newCode&&newCode!==raceCode;
+  if(codeChanged&&raceCode&&(entries.length||runners.length)){
+    let unsynced=0; try{ unsynced=(JSON.parse(localStorage.getItem('rt_upload_queue'))||[]).filter(q=>q.type!=='runner').length; }catch(e){}
+    const msg=`Switching to race ${newCode} will CLEAR the ${entries.length} time(s) and ${runners.length} runner(s) saved on this device from ${raceCode}.`
+      +(unsynced?`\n\n⚠ ${unsynced} item(s) have NOT been uploaded yet.`:'')
+      +`\n\nExport first if you need them. Continue?`;
+    if(!confirm(msg)) return;
+    // Safety copy so a mistake can be recovered from this device's storage
+    try{ localStorage.setItem('mtn_backup_'+raceCode,JSON.stringify({ts:Date.now(),race:raceName,point:timingPoint,entries,runners})); }catch(e){}
+  }
   raceName=race||'Race'; timingPoint=point; isHub=hub;
   marshalOnline=!hub&&!!onlineMarshal;
   if(codeChanged){
@@ -5137,8 +5127,27 @@ async function clearAll(){
   }
   toast('🗑 Results cleared','y');
 }
+// The phrase the user must type: the race code if there is one, otherwise RESET
+function resetPhrase(){ return (raceCode||'RESET').toUpperCase(); }
+function openResetModal(){
+  const ph=resetPhrase();
+  document.getElementById('reset-code-hint').textContent=ph;
+  document.getElementById('reset-confirm-input').value='';
+  document.getElementById('reset-scope').textContent=(isHub&&raceCode)
+    ?`⚠ This hub reset DELETES race ${raceCode} for EVERY device (all stations and runners).`
+    :'This clears this device only. Other devices and the cloud copy are not touched.';
+  showOvl('ovl-reset');
+}
+function confirmReset(){
+  const v=(document.getElementById('reset-confirm-input').value||'').trim().toUpperCase();
+  if(v!==resetPhrase()){ toast(`Type ${resetPhrase()} exactly to confirm`,'r'); return; }
+  resetAll();
+}
 async function resetAll(){
   const code=raceCode; // capture before clearing
+  const wasHub=isHub;  // only a hub may wipe the shared cloud copy
+  // Safety copy on this device in case it was a mistake
+  try{ if(entries.length||runners.length) localStorage.setItem('mtn_backup_'+(code||'norace'),JSON.stringify({ts:Date.now(),race:raceName,point:timingPoint,entries,runners})); }catch(e){}
   entries=[]; runners=[];
   window._remoteSplits={};
   _adminStations=[]; _marshalImports={};
@@ -5159,7 +5168,7 @@ async function resetAll(){
   document.getElementById('app').style.visibility='hidden';
   // Delete ALL race data from Supabase for this race code — entries from all devices,
   // all runners, all timing_points rows, and the stations manifest.
-  if(code&&window.supabase){
+  if(code&&wasHub&&window.supabase){
     try{
       const sb=window.supabase.createClient(SUPA_URL,SUPA_KEY);
       await sb.from('entries').delete().eq('race_code',code);
@@ -5363,6 +5372,8 @@ function supaSubscribe(){
     ch = ch
       .on('postgres_changes',{event:'INSERT',schema:'public',table:'entries',filter:'race_code=eq.'+raceCode},
         payload=>{ onRemoteEntry(payload.new); })
+      .on('postgres_changes',{event:'UPDATE',schema:'public',table:'entries',filter:'race_code=eq.'+raceCode},
+        payload=>{ onRemoteEntryUpdate(payload.new); })
       .on('postgres_changes',{event:'DELETE',schema:'public',table:'entries',filter:'race_code=eq.'+raceCode},
         payload=>{ supaDeleteNotify(payload.old?.uid); });
   } else if(marshalOnline){
@@ -5428,6 +5439,15 @@ function resolveStationName(pointName){
   const bySlug=_adminStations.find(s=>(s.slug||'').toUpperCase()===upper);
   if(bySlug) return bySlug.name;
   return pointName; // unknown station — return as-is
+}
+
+// A marshal corrected an entry (bib/time/tags/position) — update the hub's copy in place
+function onRemoteEntryUpdate(row){
+  if(!row||row.device_id===deviceId||!window._remoteSplits) return;
+  const cur=window._remoteSplits[row.uid];
+  if(!cur){ onRemoteEntry(row); return; }
+  cur.bib=row.bib; cur.time=row.time; cur.pos=row.pos; cur.timestamp=row.timestamp||cur.timestamp;
+  renderHubResults(); renderRunners(); renderReg();
 }
 
 function onRemoteEntry(row){
@@ -5505,6 +5525,8 @@ function onPooledStationEntry(row){
 
 function onRemoteRunner(row){
   if(!row||row.bib==null) return;
+  // Our own upload echoing back — ignore it (applying a stale echo is what made undo flip-flop)
+  if(row.updated_by&&row.updated_by===deviceId) return;
   const i=runners.findIndex(r=>r.bib===row.bib);
   const lr0=i>=0?runners[i]:null;
   // A partial/blank incoming field must never wipe good local data
@@ -5528,8 +5550,10 @@ function onRemoteRunner(row){
     }
     runners[i]={
       ...remote,
-      checkedIn:lr.checkedIn||remote.checkedIn,
-      checkInTime:lr.checkInTime||remote.checkInTime,
+      // A change made on another device is the newest information: take it as sent
+      // (including un-checking). Only keep local state if the row doesn't say.
+      checkedIn:(row.checked_in===undefined||row.checked_in===null)?lr.checkedIn:row.checked_in,
+      checkInTime:(row.checked_in===undefined||row.checked_in===null)?lr.checkInTime:(row.check_in_time||''),
       // Always take incoming tags — remote is the latest saved version
       runnerTags:remote.runnerTags.length?remote.runnerTags:(lr.runnerTags||[]),
     };
@@ -5546,19 +5570,40 @@ function onRemoteRunner(row){
       }
     }
   }
+  const _ri=runners.findIndex(r=>r.bib===row.bib);
+  if(_ri>=0) _pushedSig[row.bib]=runnerSig(runners[_ri]);   // this version came FROM the cloud — don't push it back
   saveR(true); sortByBib(); renderRunners(); renderReg(); updBadge();
 }
 
 // ── Upload queue ──────────────────────────────────────────────────────────
-// Entries get queued locally and flushed whenever online
+// Everything that must reach Supabase (entries, edits, deletes, runner changes) goes through this
+// persisted queue and is flushed whenever online. Each request has a timeout so one hung
+// connection can never block the queue.
+const SYNC_TIMEOUT_MS=15000;
+function withTimeout(p,ms=SYNC_TIMEOUT_MS){
+  return Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error('Request timed out')),ms))]);
+}
+function _persistQueue(){
+  try{ localStorage.setItem('rt_upload_queue',JSON.stringify(_uploadQueue)); }
+  catch(e){ console.warn('queue persist failed',e); }
+}
 function supaQueueEntry(entry){
   if(!raceCode) return;
   // Don't queue entries from other devices (received via realtime)
   if(entry._fromHub) return;
-  // Don't duplicate queue
-  if(_uploadQueue.find(q=>q.type==='entry'&&q.data.uid===entry.uid)) return;
-  _uploadQueue.push({type:'entry',data:{...entry}});
-  localStorage.setItem('rt_upload_queue',JSON.stringify(_uploadQueue));
+  const existing=_uploadQueue.find(q=>q.type==='entry'&&q.data.uid===entry.uid);
+  if(existing){ existing.data={...entry}; }            // keep the latest version (e.g. after an edit)
+  else _uploadQueue.push({type:'entry',data:{...entry}});
+  _persistQueue();
+  if(navigator.onLine&&supa) supaFlushQueue();
+}
+// Delete an entry in the cloud. Also cancels any pending upload of the same entry so an
+// undone/deleted time can never reappear later as a "ghost" finish.
+function supaQueueDelete(uid_){
+  if(!raceCode||!(isHub||marshalOnline)||!uid_) return;
+  _uploadQueue=_uploadQueue.filter(q=>!(q.type==='entry'&&q.data.uid===uid_)&&!(q.type==='delete'&&q.data.uid===uid_));
+  _uploadQueue.push({type:'delete',data:{uid:uid_}});
+  _persistQueue();
   if(navigator.onLine&&supa) supaFlushQueue();
 }
 function supaQueueRunner(runner){
@@ -5567,58 +5612,70 @@ function supaQueueRunner(runner){
   const idx=_uploadQueue.findIndex(q=>q.type==='runner'&&q.data.bib===runner.bib);
   if(idx>=0) _uploadQueue[idx].data={...runner};
   else _uploadQueue.push({type:'runner',data:{...runner}});
-  localStorage.setItem('rt_upload_queue',JSON.stringify(_uploadQueue));
+  _persistQueue();
   if(navigator.onLine&&supa) supaFlushQueue();
 }
 
 async function supaFlushQueue(){
   if(_uploading||!supa||!raceCode) return;
   try{ _uploadQueue=JSON.parse(localStorage.getItem('rt_upload_queue'))||[]; }catch{ _uploadQueue=[]; }
-  if(!_uploadQueue.length){ updateSupaStatus('live'); return; }
+  if(!_uploadQueue.length){ updateSupaStatus(supaReady?'live':'offline'); return; }
   _uploading=true;
   updateSupaStatus('syncing');
+  // Work on a snapshot; anything queued while we are uploading lands in the fresh _uploadQueue
+  const batch=_uploadQueue; _uploadQueue=[];
   const failed=[];
-  for(const item of _uploadQueue){
-    try{
-      if(item.type==='entry'){
-        const e=item.data;
-        const {error:entErr}=await supa.from('entries').upsert({
-          uid:e.uid, race_code:raceCode, device_id:deviceId, point_name:timingPoint,
-          type:e.type, bib:e.bib, time:e.time, pos:e.pos,
-          is_team:e.isTeam, has_flag:e.hasFlag, flag_reason:e.flagReason,
-          tags:e.tags||[], log_text:e.logText||'', timestamp:e.timestamp,
-        },{onConflict:'uid',ignoreDuplicates:true});
-        if(entErr){ console.error('entries upsert failed:',entErr); window._lastSyncErr=entErr.message||String(entErr); throw entErr; }
-      } else if(item.type==='runner'){
-        // Only the hub owns the start list — a marshal must never overwrite runner rows
-        if(!isHub) continue;
-        const r=item.data;
-        const {error:runErr}=await supa.from('runners').upsert({
-          bib:r.bib, race_code:raceCode, name:r.name||'',
-          team_name:r.teamName||'', distance:r.distance||'',
-          wave:r.wave||'', age:r.age||'', gender:r.gender||'',
-          conditions:r.conditions||'', notes:r.notes||'',
-          team_partner_bib:r.teamPartnerBib||'', status:r.status||'',
-          // checked_in is only set to true — never overwrite true with false across devices
-          checked_in:r.checkedIn||false, check_in_time:r.checkInTime||'',
-          change_log:r.changeLog||[], runner_tags:r.runnerTags||[], updated_by:deviceId,
-          updated_at:new Date().toISOString(),
-        },{onConflict:'bib,race_code',ignoreDuplicates:false});
-        if(runErr){ console.error('runners upsert failed:',runErr); window._lastSyncErr=runErr.message||String(runErr); throw runErr; }
-        // Note: for check-in conflicts between multiple hub devices,
-        // Supabase last-write-wins but the onRemoteRunner merge logic
-        // prevents local check-ins from being overwritten by remote data
+  try{
+    for(const item of batch){
+      try{
+        if(item.type==='entry'){
+          const e=item.data;
+          const {error:entErr}=await withTimeout(supa.from('entries').upsert({
+            uid:e.uid, race_code:raceCode, device_id:deviceId, point_name:timingPoint,
+            type:e.type, bib:e.bib, time:e.time, pos:e.pos,
+            is_team:e.isTeam, has_flag:e.hasFlag, flag_reason:e.flagReason,
+            tags:e.tags||[], log_text:e.logText||'', timestamp:e.timestamp,
+          },{onConflict:'uid',ignoreDuplicates:!e._edited}));   // edited entries must overwrite
+          if(entErr) throw entErr;
+        } else if(item.type==='delete'){
+          const {error:delErr}=await withTimeout(supa.from('entries').delete()
+            .eq('uid',item.data.uid).eq('race_code',raceCode));
+          if(delErr) throw delErr;
+        } else if(item.type==='runner'){
+          // Only hubs own the start list — a marshal must never overwrite runner rows
+          if(!isHub) continue;
+          const r=item.data;
+          const {error:runErr}=await withTimeout(supa.from('runners').upsert({
+            bib:r.bib, race_code:raceCode, name:r.name||'',
+            team_name:r.teamName||'', distance:r.distance||'',
+            wave:r.wave||'', age:r.age||'', gender:r.gender||'',
+            conditions:r.conditions||'', notes:r.notes||'',
+            team_partner_bib:r.teamPartnerBib||'', status:r.status||'',
+            checked_in:r.checkedIn||false, check_in_time:r.checkInTime||'',
+            change_log:r.changeLog||[], runner_tags:r.runnerTags||[], updated_by:deviceId,
+            updated_at:new Date().toISOString(),
+          },{onConflict:'bib,race_code',ignoreDuplicates:false}));
+          if(runErr) throw runErr;
+        }
+      } catch(err){
+        console.error('sync item failed:',item.type,err);
+        window._lastSyncErr=(err&&err.message)||String(err);
+        failed.push(item);
       }
-    } catch(err){ failed.push(item); }
+    }
+  } finally {
+    // Failed items first (keep order), then anything queued during the flush
+    _uploadQueue=[...failed,..._uploadQueue];
+    _persistQueue();
+    _uploading=false;
   }
-  _uploadQueue=failed;
-  localStorage.setItem('rt_upload_queue',JSON.stringify(failed));
-  _uploading=false;
   updateSupaStatus(failed.length?'partial':'live');
   if(failed.length){
-    toast(`⚠ ${failed.length} item(s) not uploaded: ${window._lastSyncErr||'unknown error'}`,'r');
-    // Retry automatically in 15s — nothing is lost, items stay queued
+    toast(`⚠ ${failed.length} item(s) not uploaded yet (${window._lastSyncErr||'unknown error'}) — will retry`,'r');
     setTimeout(()=>{ if(supa&&raceCode) supaFlushQueue(); },15000);
+  } else if(_uploadQueue.length){
+    // New items arrived during the flush — send them now
+    setTimeout(()=>{ if(supa&&raceCode) supaFlushQueue(); },200);
   }
 }
 
@@ -5674,9 +5731,11 @@ setInterval(()=>{
 
 // ── Race code helpers ─────────────────────────────────────────────────────
 function generateRaceCode(){
-  const words=['MTN','RUN','TRL','PEK','RDG','VAL','ALT','COL','TAR'];
-  const w=words[Math.floor(Math.random()*words.length)];
-  const n=Math.floor(100+Math.random()*900);
+  // 3 random letters + 3 digits = ~15.8M codes (was 9 words x 900 = 8,100, easy to guess)
+  const L='ABCDEFGHJKLMNPQRSTUVWXYZ';   // no I/O to avoid mix-ups with 1/0
+  const rb=new Uint32Array(4); (window.crypto||window.msCrypto).getRandomValues(rb);
+  const w=L[rb[0]%L.length]+L[rb[1]%L.length]+L[rb[2]%L.length];
+  const n=100+(rb[3]%900);
   const alphaEl=document.getElementById('setup-code-alpha');
   const numEl=document.getElementById('setup-code-num');
   if(alphaEl) alphaEl.value=w;
@@ -5728,6 +5787,7 @@ async function supaPullRaceData(){
           checkedIn:row.checked_in||false, checkInTime:row.check_in_time||'',
           changeLog:row.change_log||[], runnerTags:row.runner_tags||[],
         }); added++;
+        _pushedSig[row.bib]=runnerSig(runners[runners.length-1]);
       }
     });
     if(added){
@@ -6265,6 +6325,13 @@ document.addEventListener('keydown',e=>{
 
 // ═══════════════ FULL RESET ═══════════════
 async function fullSystemReset(){
+  // Warn about anything that has not reached the cloud, and keep a recovery copy on the device
+  let unsynced=0; try{ unsynced=(JSON.parse(localStorage.getItem('rt_upload_queue'))||[]).filter(q=>q.type!=='runner').length; }catch(e){}
+  if(entries.length||unsynced){
+    const m=`This device holds ${entries.length} recorded time(s)`+(unsynced?` and ${unsynced} item(s) NOT yet uploaded`:'')+`.\n\nWiping will delete them from this phone. Export first if unsure.\n\nWipe anyway?`;
+    if(!confirm(m)) return;
+  }
+  try{ if(entries.length||runners.length) localStorage.setItem('mtn_backup_'+(raceCode||'norace'),JSON.stringify({ts:Date.now(),race:raceName,point:timingPoint,entries,runners})); }catch(e){}
   // Disconnect Supabase realtime
   try{
     if(_realtimeSub && supa){ await supa.removeChannel(_realtimeSub); _realtimeSub=null; }
@@ -6284,13 +6351,7 @@ async function fullSystemReset(){
   timingPoint=''; raceName=''; raceCode=''; isHub=false;
   bib='';
 
-  // Also unregister service worker cache (best-effort)
-  try{
-    if('caches' in window){
-      const keys=await caches.keys();
-      await Promise.all(keys.map(k=>caches.delete(k)));
-    }
-  }catch(e){}
+  // NOTE: the offline app cache is deliberately kept — deleting it would stop the app opening without signal.
 
   // Close modal
   document.getElementById('ovl-full-reset').style.display='none';
@@ -6313,6 +6374,7 @@ async function fullSystemReset(){
 
 // ═══════════════ INIT ═══════════════
 load(); loadStations(); renderResults(); renderRunners(); renderReg(); updBadge();
+try{ if(navigator.storage&&navigator.storage.persist) navigator.storage.persist(); }catch(e){}
 // Show setup screen if timing point not configured
 if(!timingPoint){
   const ss=document.getElementById('setup-screen');
