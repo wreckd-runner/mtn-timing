@@ -4298,6 +4298,7 @@ function renderReg(){
 
 function toggleCheckedIn(i){
   if(!isHub){toast('⛔ Check-in is only available on Hub devices.','r');return;}
+  if(coHubBlocked()) return;
   if(!runners[i]) return;
   if(runners[i].status==='DNS') return; // can't check in a DNS
   runners[i].checkedIn = !runners[i].checkedIn;
@@ -4313,7 +4314,7 @@ function toggleCheckedIn(i){
 
 function toggleRegDNS(i){
   if(!runners[i]) return;
-  if(!runners[i]) return;
+  if(coHubBlocked()) return;
   const wasDNS = runners[i].status==='DNS';
   runners[i].status = wasDNS ? '' : 'DNS';
   runners[i].checkedIn = false; // clear check-in if marking DNS
@@ -4356,6 +4357,7 @@ function setRegGender(v){
 }
 
 function saveRegParticipant(){
+  if(coHubBlocked()) return;
   const is = document.getElementById('reg-idx').value;
   const bib_ = document.getElementById('reg-bib').value.trim();
   const name_ = document.getElementById('reg-name').value.trim();
@@ -5195,10 +5197,22 @@ async function enforceOneHub(){
       .eq('is_hub',true)
       .neq('device_id',deviceId);
     if(data&&data.length){
+      // Hubs seen within the last 5 min count as "present"; seen within 45s = verifiably live right now
+      const present=data.filter(r=>Date.now()-new Date(r.last_seen).getTime()<300000);
+      const live=present.filter(r=>Date.now()-new Date(r.last_seen).getTime()<45000);
+      // Co-hub: exactly ONE other hub, it is live right now, and WE are connected too → allow two registration desks
+      if(!_hubRejoin&&present.length===1&&live.length===1&&supaReady&&navigator.onLine){
+        coHubMode=true; coHubLinked=true;
+        toast('🤝 Linked with the other hub — two registration desks active','g');
+        _hubRejoin=false;
+        await supaRegisterPoint();
+        hubHeartbeat();
+        return;
+      }
       const other=data[0];
       const ago=Math.floor((Date.now()-new Date(other.last_seen).getTime())/60000);
-      if(ago<30&&!_hubRejoin){
-        // Active hub already exists AND this isn't an explicit rejoin — demote self to marshal
+      if(present.length&&!_hubRejoin){
+        // Active hub(s) exist that we can't safely pair with — demote self to marshal
         isHub=false;
         const p=JSON.parse(localStorage.getItem(SK_P)||'{}');
         p.isHub=false; localStorage.setItem(SK_P,JSON.stringify(p));
@@ -5225,6 +5239,47 @@ async function enforceOneHub(){
     await supaRegisterPoint();
   }catch(e){console.warn('enforceOneHub:',e);}
 }
+
+// ── Two registration desks (co-hub) ────────────────────────────────────────
+// A second hub is only allowed while both devices are online and can see each other's
+// heartbeat. If the link drops, check-in/DNS editing is paused on this device until it returns.
+let coHubMode=false, coHubLinked=false, _coHubLastSeenOther=0;
+function coHubBlocked(){
+  if(!isHub||!coHubMode||coHubLinked) return false;
+  toast('⏸ Registration paused — not connected to the other hub. Reconnect to continue.','r');
+  return true;
+}
+function setCoHubLinked(v){
+  if(!coHubMode||coHubLinked===v) return;
+  coHubLinked=v;
+  toast(v?'🤝 Reconnected to the other hub — registration resumed':'⏸ Lost link to the other hub — registration paused','y');
+}
+async function hubHeartbeat(){
+  if(!isHub||!raceCode) return;
+  if(!supa||!supaReady||!navigator.onLine){ if(coHubMode) setCoHubLinked(false); return; }
+  try{
+    const {error:upErr}=await supa.from('timing_points').upsert({
+      race_code:raceCode,device_id:deviceId,point_name:timingPoint,is_hub:true,last_seen:new Date().toISOString()
+    },{onConflict:'race_code,device_id'});
+    if(upErr) throw upErr;
+    const {data,error}=await supa.from('timing_points').select('device_id,last_seen')
+      .eq('race_code',raceCode).eq('is_hub',true).neq('device_id',deviceId);
+    if(error) throw error;
+    const live=(data||[]).filter(r=>Date.now()-new Date(r.last_seen).getTime()<45000);
+    if(live.length){
+      _coHubLastSeenOther=Date.now();
+      if(!coHubMode){ coHubMode=true; coHubLinked=true; toast('🤝 Second hub joined — two registration desks active','g'); }
+      else setCoHubLinked(true);
+    } else if(coHubMode){
+      // Other hub silent. Pause for up to 5 min; after that assume it has gone and carry on solo.
+      if(Date.now()-_coHubLastSeenOther>300000){
+        coHubMode=false; coHubLinked=false;
+        toast('ℹ️ Other hub gone for 5+ min — continuing as the only hub','b');
+      } else setCoHubLinked(false);
+    }
+  }catch(e){ if(coHubMode) setCoHubLinked(false); }
+}
+setInterval(hubHeartbeat,15000);
 
 function checkMarshalOfflineReady(){
   if(isHub) return;
